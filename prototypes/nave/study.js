@@ -92,7 +92,7 @@ document.documentElement.addEventListener('pointerleave',()=>{target=[0,0];wake(
 pauseButton.addEventListener('click',()=>{paused=!paused;syncPause();wake();});
 photoButton.addEventListener('click',()=>{photo=!photo;document.body.classList.toggle('photo',photo);photoButton.setAttribute('aria-pressed',String(photo));photoButton.textContent=photo?'Point field':'Source image';wake();});
 depthInput.addEventListener('input',()=>{strength=Number(depthInput.value)/100;document.querySelector('#depth-value').textContent=`${depthInput.value}%`;wake();});
-document.querySelector('#reset').addEventListener('click',()=>{tracker?.recenter();target=[0,0];eye=[0,0];wake();});
+document.querySelector('#reset').addEventListener('click',()=>{target=[0,0];eye=[0,0];wake();});
 window.addEventListener('resize',resize);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(frame);frame=0;}else{lastTime=0;wake();}});
 reducedMotion.addEventListener('change',event=>{paused=event.matches;syncPause();wake();});
