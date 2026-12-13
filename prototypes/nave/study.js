@@ -1,4 +1,4 @@
-/* Standalone WebGL prototype. Optional local camera tracking; no analytics or uploads. */
+/* Standalone WebGL prototype. Pointer, touch and keyboard only; no analytics or uploads. */
 'use strict';
 const canvas = document.querySelector('#scene');
 const statusLine = document.querySelector('#status');
@@ -10,48 +10,6 @@ let gl, program, count = 0, aspect = 1, frame = 0, paused = reducedMotion.matche
 let photo = false, lost = false, ready = false;
 let target = [0, 0], eye = [0, 0], strength = Number(depthInput.value)/100, lastTime = 0;
 let uniforms = {}, buffer;
-let tracker, cameraActive = false, headTracked = false, cameraRequest = 0;
-const cameraButton = document.querySelector('#camera');
-const consent = document.querySelector('#camera-consent');
-const hint = document.querySelector('#hint');
-function cameraState(state, message){
-  cameraActive = state !== 'off';
-  cameraButton.textContent = cameraActive ? 'Disable camera' : 'Enable camera';
-  cameraButton.setAttribute('aria-pressed', String(cameraActive));
-  document.querySelector('#face-panel').hidden = !cameraActive;
-  document.querySelector('#face-status').textContent = message;
-  hint.textContent = message;
-}
-function stopCamera(message){
-  cameraRequest++;
-  if(tracker) tracker.stop(message);
-  else cameraState('off', message || 'Camera off · use the mouse');
-}
-cameraButton.addEventListener('click',()=>{
-  if(cameraActive) stopCamera(); else consent.showModal();
-});
-document.querySelector('#camera-dismiss').addEventListener('click',()=>consent.close());
-document.querySelector('#camera-accept').addEventListener('click',async()=>{
-  consent.close();
-  const request = ++cameraRequest;
-  cameraState('loading', 'Preparing camera…');
-  try{
-    const {createHeadTracker} = await import('./tracking.mjs');
-    if(request !== cameraRequest || document.hidden) return;
-    tracker ||= createHeadTracker({
-      video: document.querySelector('#tracking-video'), mesh: document.querySelector('#face-mesh'),
-      onState: cameraState,
-      onPose: pose => {
-        const wasTracked = headTracked;
-        headTracked = Boolean(pose);
-        if(pose){if(!paused && !photo){target=pose;wake();}}
-        else if(wasTracked){target=[0,0];wake();}
-      }
-    });
-    await tracker.start();
-  }catch(error){if(request === cameraRequest) stopCamera('Tracking could not load · use the mouse or retry');}
-});
-
 const vertex = `
 attribute vec4 point;
 uniform vec2 viewport;
@@ -91,7 +49,6 @@ function compile(type, source){
   return shader;
 }
 function fail(error){
-  stopCamera();
   ready = false; cancelAnimationFrame(frame); frame = 0;
   document.body.classList.remove('ready'); document.body.classList.add('failed');
   statusLine.textContent = 'Point field unavailable · original image shown';
@@ -118,7 +75,7 @@ function render(time){
 }
 function wake(){if(ready && !frame && !document.hidden && !photo && !lost) frame=requestAnimationFrame(render);}
 function move(event){
-  if(headTracked || consent.open || paused || photo || (event.pointerType==='touch' && !event.buttons)) return;
+  if(paused || photo || (event.pointerType==='touch' && !event.buttons)) return;
   target=[Math.max(-1,Math.min(1,event.clientX/innerWidth*2-1)),Math.max(-1,Math.min(1,1-event.clientY/innerHeight*2))]; wake();
 }
 function syncPause(){pauseButton.setAttribute('aria-pressed',String(paused));pauseButton.textContent=paused?'Resume':'Pause';}
@@ -131,20 +88,19 @@ canvas.addEventListener('keydown',event=>{
   if(!direction || paused || photo)return;
   event.preventDefault();target=target.map((value,index)=>Math.max(-1,Math.min(1,value+direction[index])));wake();
 });
-document.documentElement.addEventListener('pointerleave',()=>{if(!headTracked){target=[0,0];wake();}});
+document.documentElement.addEventListener('pointerleave',()=>{target=[0,0];wake();});
 pauseButton.addEventListener('click',()=>{paused=!paused;syncPause();wake();});
 photoButton.addEventListener('click',()=>{photo=!photo;document.body.classList.toggle('photo',photo);photoButton.setAttribute('aria-pressed',String(photo));photoButton.textContent=photo?'Point field':'Source image';wake();});
 depthInput.addEventListener('input',()=>{strength=Number(depthInput.value)/100;document.querySelector('#depth-value').textContent=`${depthInput.value}%`;wake();});
 document.querySelector('#reset').addEventListener('click',()=>{tracker?.recenter();target=[0,0];eye=[0,0];wake();});
 window.addEventListener('resize',resize);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(cameraActive)stopCamera('Camera off while away · Enable camera to resume');cancelAnimationFrame(frame);frame=0;}else{lastTime=0;wake();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelAnimationFrame(frame);frame=0;}else{lastTime=0;wake();}});
 reducedMotion.addEventListener('change',event=>{paused=event.matches;syncPause();wake();});
 canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();lost=true;fail('WebGL context lost');});
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
-window.addEventListener('pagehide',()=>{stopCamera();cancelAnimationFrame(frame);frame=0;});
+window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);frame=0;});
 window.addEventListener('pageshow',()=>wake());
 syncPause();
-consent.showModal();
 
 async function init(){
   try{

@@ -1,137 +1,122 @@
 import {loadCloud} from './cloud-data.mjs';
 import {createPointField} from './point-field.mjs?v=20261101-4';
-import {createTilt} from './tilt.mjs?v=20261101-horizontal';
+import {createTilt} from './tilt.mjs?v=20261213-1';
 
 const canvas = document.querySelector('#fm-point-background');
-const face = document.querySelector('#fm-face');
-const dialog = document.querySelector('#fm-camera-choice');
-const accept = document.querySelector('#fm-camera-yes');
-const decline = document.querySelector('#fm-camera-no');
-const message = document.querySelector('#fm-camera-message');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let field, tracker, tracked = false, camera = false, request = 0, positioning = 0;
-const mobileInput=matchMedia('(max-width: 600px), (pointer: coarse)').matches;
-let stillFallback=false;
-const tilt=createTilt({
-  onPose:pose=>{if(!reducedMotion.matches && !camera)field?.move(pose);},
-  onReady:()=>{if(dialog.open)dialog.close();decline.disabled=false;},
-  onUnavailable:()=>{
-    decline.disabled=false;stillFallback=true;decline.textContent='Keep it still';
-    message.hidden=false;message.textContent='Tilt unavailable. Check motion permissions, or keep it still.';
-  }
-});
-if(mobileInput){
-  decline.textContent="I'll tilt the device";
-  document.querySelector('#fm-camera-description').textContent='Move your head. Or tilt your device. Camera and motion processing stay on your device. No recording. No uploads. No microphone.';
-  document.querySelector('#fm-camera-help').textContent='Tap your face to stop the camera. Leaving this tab stops camera and tilt. Reload to restart. Tilt may ask for motion access.';
+const mobileInput = matchMedia('(pointer: coarse), (hover: none)');
+const tiltButton = document.createElement('button');
+const status = document.createElement('span');
+tiltButton.type = 'button';
+tiltButton.className = 'unit00-tilt';
+tiltButton.textContent = 'Enable tilt';
+tiltButton.setAttribute('aria-label', 'Enable point-cloud tilt');
+tiltButton.hidden = true;
+status.setAttribute('role','status');
+
+let field, motionAllowed = false, autoFallback = false, active = false;
+const hasTilt = () => isSecureContext && Boolean(window.DeviceOrientationEvent);
+const needsPermission = () => typeof window.DeviceOrientationEvent?.requestPermission === 'function';
+const canTilt = () => Boolean(field && mobileInput.matches && !reducedMotion.matches && hasTilt());
+
+function mountControl() {
+  const controls = document.querySelector('#unit00-system .unit00-controls');
+  if (controls && !tiltButton.isConnected) controls.append(tiltButton,status);
+}
+mountControl();
+document.addEventListener('fm:unit00-ready',mountControl,{once:true});
+
+function updateControl() {
+  tiltButton.hidden = !canTilt() || active || (!needsPermission() && !autoFallback);
+  tiltButton.textContent = autoFallback ? 'Retry tilt' : 'Enable tilt';
+  tiltButton.setAttribute('aria-label', autoFallback ? 'Retry point-cloud tilt' : 'Enable point-cloud tilt');
 }
 
-function positionFace() {
-  positioning = 0;
-  if (!tracked) {face.hidden = true; return;}
-  // Persistent foreground portrait; only loss of tracking or camera-off hides it.
-  face.hidden = false;
-  face.style.left='max(18px, env(safe-area-inset-left))';
-  face.style.right='auto';
-  face.style.top='max(74px, calc(env(safe-area-inset-top) + 54px))';
-}
-function schedulePosition() {if (!positioning) positioning = requestAnimationFrame(positionFace);}
-function stopCamera() {
-  request++; camera = false; tracked = false; face.hidden = true;
-  accept.disabled = false;
-  tracker?.stop(); field?.neutral();
-}
-function fail() {
+const tilt = createTilt({
+  onPose(pose) { if (canTilt() && !document.hidden) field.move(pose); },
+  onReady() {
+    active = true;
+    tiltButton.disabled = false;
+    updateControl();
+    status.textContent = 'Point-cloud tilt active.';
+  },
+  onUnavailable() {
+    active = false;
+    autoFallback = true;
+    tiltButton.disabled = false;
+    status.textContent = 'Tilt unavailable. The point cloud is still visible.';
+    updateControl();
+  }
+});
+
+function stopTilt() {
   tilt.stop();
-  stopCamera(); field?.dispose(); field = null;
-  document.body.classList.remove('fm-points-ready');
-  if (dialog.open) dialog.close();
+  active = false;
+  tiltButton.disabled = false;
+  if (field) field.neutral();
+  updateControl();
 }
-function dismiss() {tilt.stop();stopCamera(); if (dialog.open) dialog.close();}
-decline.addEventListener('click',()=>{
-  if(!mobileInput || stillFallback){dismiss();return;}
-  stopCamera();decline.disabled=true;message.hidden=false;
-  message.textContent='Allow motion access. Then tilt gently.';
-  tilt.start();
+
+function startAutomatically() {
+  updateControl();
+  if (canTilt() && !document.hidden && !autoFallback && (!needsPermission() || motionAllowed)) {
+    tilt.start({requestPermission:false});
+  }
+}
+
+tiltButton.addEventListener('click', () => {
+  if (!canTilt()) return;
+  tiltButton.disabled = true;
+  status.textContent = '';
+  // Run the browser's motion permission request directly within the tap on iOS.
+  tilt.start({onPermissionGranted: () => {motionAllowed = true; autoFallback = false;}});
 });
-dialog.addEventListener('cancel', dismiss);
-face.addEventListener('click', stopCamera);
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {tilt.stop();stopCamera();}
-});
-accept.addEventListener('click', async () => {
-  tilt.stop();decline.disabled=false;
-  const id = ++request;
-  camera = true; accept.disabled = true; message.hidden = false;
-  message.textContent = 'Allow camera access in your browser. Your move.';
-  try {
-    const {createHeadTracker} = await import('./tracking.mjs?v=20261101-horizontal');
-    if (id !== request || document.hidden) return;
-    tracker ||= createHeadTracker({
-      video: document.querySelector('#fm-camera-video'), mesh: face.querySelector('canvas'),
-      onPose: pose => {
-        const previous = tracked; tracked = Boolean(pose);
-        if (pose && !reducedMotion.matches) field?.move(pose);
-        else if (previous && !pose) field?.neutral();
-        if (tracked !== previous) schedulePosition();
-      },
-      onState: (state, detail) => {
-        document.querySelector('#fm-camera-video').dataset.trackingState = state;
-        document.querySelector('#fm-camera-video').dataset.trackingStatus = detail;
-        if (state === 'off') {
-          tracked = false; face.hidden = true;
-          // start() first clears any earlier session. Only errors are shown in the existing dialog.
-          if (camera && !document.hidden && detail !== 'Camera off · use the mouse') {
-            camera = false; message.hidden = false;
-            message.textContent = detail;
-            accept.disabled = false;
-            if(!dialog.open)dialog.showModal();
-          }
-        } else if (state === 'loading') {
-          message.textContent = detail;
-        } else {
-          accept.disabled = false; if (dialog.open) dialog.close();
-        }
-      }
-    });
-    await tracker.start();
-  } catch (error) {
-    if (id !== request) return;
-    stopCamera(); message.hidden = false;
-    message.textContent = mobileInput ? 'Camera unavailable. Try tilting your device instead.' : 'Camera unavailable. The mouse still works.';
-  } finally {if (id === request) accept.disabled = false;}
-});
+
+function fail() {
+  const previous = field;
+  field = null;
+  stopTilt();
+  previous?.dispose();
+  document.body.classList.remove('fm-points-ready');
+}
+
 window.addEventListener('pointermove', event => {
-  if (mobileInput || !field || tracked || reducedMotion.matches || dialog.open || event.pointerType === 'touch') return;
-  field.move([event.clientX/innerWidth*2-1,1-event.clientY/innerHeight*2]);
+  if (!field || active || reducedMotion.matches || event.pointerType !== 'mouse') return;
+  field.move([event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2]);
 }, {passive:true});
-document.documentElement.addEventListener('pointerleave', () => {if (!mobileInput && !tracked) field?.move([0,0]);});
-window.addEventListener('resize', () => {field?.resize(); schedulePosition();});
+document.documentElement.addEventListener('pointerleave', () => {
+  if (!active && !reducedMotion.matches) field?.move([0,0]);
+});
+window.addEventListener('resize', () => field?.resize());
 document.addEventListener('visibilitychange', () => {
-  if(document.hidden){tilt.stop();decline.disabled=false;field?.neutral();}
-  if (document.hidden && camera) stopCamera();
+  if (document.hidden) stopTilt();
+  else if (!active) startAutomatically();
   field?.visibility();
 });
-window.addEventListener('pagehide', () => {tilt.stop();stopCamera(); field?.visibility(); cancelAnimationFrame(positioning); positioning=0;});
-window.addEventListener('pageshow', () => field?.visibility());
-reducedMotion.addEventListener('change', () => {if(reducedMotion.matches){tilt.stop();stopCamera();field?.neutral();}});
+window.addEventListener('pagehide', () => { stopTilt(); field?.visibility(); });
+window.addEventListener('pageshow', event => {
+  if (event.persisted && !active) startAutomatically();
+  field?.visibility();
+});
+for (const query of [reducedMotion,mobileInput]) {
+  query.addEventListener('change', () => { stopTilt(); startAutomatically(); });
+}
 
 async function init() {
   const controller = new AbortController();
-  const timeout = setTimeout(()=>controller.abort(),15000);
+  const timeout = setTimeout(() => controller.abort(),15000);
   try {
     let previous;
-    try {previous=sessionStorage.getItem('fm-last-cloud');} catch {} // Optional, no personal data.
+    try { previous = sessionStorage.getItem('fm-last-cloud'); } catch {}
     const data = await loadCloud(new URL('../point-clouds/manifest.json',import.meta.url),controller.signal,{
       requested:new URLSearchParams(location.search).get('cloud'), previous
     });
     field = createPointField(canvas,data,{onFailure:fail});
     canvas.dataset.cloud = data.id;
-    try {sessionStorage.setItem('fm-last-cloud',data.id);} catch {}
+    try { sessionStorage.setItem('fm-last-cloud',data.id); } catch {}
     document.body.classList.add('fm-points-ready');
-    // Respect system motion preferences: the background remains static and no camera is requested.
-    if (!reducedMotion.matches) dialog.showModal();
-  } catch (error) {fail(); console.warn('Spatial background unavailable:',error.message);}
+    startAutomatically();
+  } catch (error) { fail(); console.warn('Spatial background unavailable:',error.message); }
   finally {clearTimeout(timeout);}
 }
 init();

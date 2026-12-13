@@ -24,3 +24,14 @@ test('permission is requested immediately; stop removes listeners and cancels la
   tilt.stop();assert.equal(listener,null);
   pending=tilt.start();resolve('denied');await pending;assert.equal(unavailable,1);assert.equal(listener,null);
 });
+test('resuming a granted or automatic session does not prompt again', async()=>{
+  let listener, asked=0, ready=0;
+  globalThis.window={DeviceOrientationEvent:{requestPermission(){asked++;return Promise.resolve('granted');}},
+    addEventListener(type,fn){listener=fn;},removeEventListener(){listener=null;}};
+  globalThis.document={hidden:false};globalThis.screen={orientation:{angle:0}};globalThis.isSecureContext=true;
+  const tilt=createTilt({onPose(){},onReady(){ready++;},onUnavailable(){assert.fail('sensor should be ready');}});
+  await tilt.start({requestPermission:false});
+  assert.equal(asked,0);
+  listener({beta:10,gamma:1}); assert.equal(ready,1);
+  tilt.stop(); assert.equal(listener,null);
+});
