@@ -1,76 +1,31 @@
 import {loadCloud} from './cloud-data.mjs';
 import {createPointField} from './point-field.mjs?v=20261101-4';
-import {createTilt} from './tilt.mjs?v=20261213-1';
+import {createTilt} from './tilt.mjs?v=20261216-1';
 
 const canvas = document.querySelector('#fm-point-background');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const mobileInput = matchMedia('(pointer: coarse), (hover: none)');
-const tiltButton = document.createElement('button');
-const status = document.createElement('span');
-tiltButton.type = 'button';
-tiltButton.className = 'unit00-tilt';
-tiltButton.textContent = 'Enable tilt';
-tiltButton.setAttribute('aria-label', 'Enable point-cloud tilt');
-tiltButton.hidden = true;
-status.setAttribute('role','status');
-
-let field, motionAllowed = false, autoFallback = false, active = false;
-const hasTilt = () => isSecureContext && Boolean(window.DeviceOrientationEvent);
-const needsPermission = () => typeof window.DeviceOrientationEvent?.requestPermission === 'function';
-const canTilt = () => Boolean(field && mobileInput.matches && !reducedMotion.matches && hasTilt());
-
-function mountControl() {
-  const controls = document.querySelector('#unit00-system .unit00-controls');
-  if (controls && !tiltButton.isConnected) controls.append(tiltButton,status);
-}
-mountControl();
-document.addEventListener('fm:unit00-ready',mountControl,{once:true});
-
-function updateControl() {
-  tiltButton.hidden = !canTilt() || active || (!needsPermission() && !autoFallback);
-  tiltButton.textContent = autoFallback ? 'Retry tilt' : 'Enable tilt';
-  tiltButton.setAttribute('aria-label', autoFallback ? 'Retry point-cloud tilt' : 'Enable point-cloud tilt');
-}
-
+let field, tiltActive = false, touchStart = null, lastMouse = -Infinity;
+const clamp = value => Math.max(-1, Math.min(1, value));
+const canMove = () => field && !reducedMotion.matches && !document.hidden;
 const tilt = createTilt({
-  onPose(pose) { if (canTilt() && !document.hidden) field.move(pose); },
-  onReady() {
-    active = true;
-    tiltButton.disabled = false;
-    updateControl();
-    status.textContent = 'Point-cloud tilt active.';
+  onReady() { tiltActive = true; },
+  onPose(pose) {
+    if (canMove() && !touchStart && performance.now() - lastMouse > 1200) field.move(pose);
   },
-  onUnavailable() {
-    active = false;
-    autoFallback = true;
-    tiltButton.disabled = false;
-    status.textContent = 'Tilt unavailable. The point cloud is still visible.';
-    updateControl();
-  }
+  onUnavailable() { tiltActive = false; }
 });
 
 function stopTilt() {
   tilt.stop();
-  active = false;
-  tiltButton.disabled = false;
-  if (field) field.neutral();
-  updateControl();
+  tiltActive = false;
+  touchStart = null;
+  field?.neutral();
 }
 
 function startAutomatically() {
-  updateControl();
-  if (canTilt() && !document.hidden && !autoFallback && (!needsPermission() || motionAllowed)) {
-    tilt.start({requestPermission:false});
-  }
+  if (canMove() && mobileInput.matches) tilt.start();
 }
-
-tiltButton.addEventListener('click', () => {
-  if (!canTilt()) return;
-  tiltButton.disabled = true;
-  status.textContent = '';
-  // Run the browser's motion permission request directly within the tap on iOS.
-  tilt.start({onPermissionGranted: () => {motionAllowed = true; autoFallback = false;}});
-});
 
 function fail() {
   const previous = field;
@@ -81,21 +36,51 @@ function fail() {
 }
 
 window.addEventListener('pointermove', event => {
-  if (!field || active || reducedMotion.matches || event.pointerType !== 'mouse') return;
-  field.move([event.clientX / innerWidth * 2 - 1, 1 - event.clientY / innerHeight * 2]);
+  if (!canMove() || event.pointerType !== 'mouse') return;
+  lastMouse = performance.now();
+  field.move([2 * event.clientX / innerWidth - 1, 1 - 2 * event.clientY / innerHeight]);
 }, {passive:true});
 document.documentElement.addEventListener('pointerleave', () => {
-  if (!active && !reducedMotion.matches) field?.move([0,0]);
+  lastMouse = -Infinity;
+  if (canMove() && !tiltActive) field.move([0,0]);
 });
+
+// A touch fallback works even where the browser withholds motion data.
+window.addEventListener('touchstart', event => {
+  if (!canMove() || tiltActive || event.touches.length !== 1 ||
+      event.target.closest?.('a,button,input,textarea,select,dialog')) {
+    touchStart = null;
+    return;
+  }
+  const t = event.touches[0];
+  touchStart = {id:t.identifier,x:t.clientX,y:t.clientY,dragging:false};
+}, {passive:true});
+window.addEventListener('touchmove', event => {
+  if (!canMove() || tiltActive || !touchStart || event.touches.length !== 1) return;
+  const t = event.touches[0];
+  if (t.identifier !== touchStart.id) return;
+  const dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+  if (!touchStart.dragging) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {touchStart = null; return;}
+    if (Math.abs(dx) < 10) return;
+    touchStart.dragging = true;
+  }
+  field.move([clamp(dx / 100), clamp(-dy / 100)]);
+}, {passive:true});
+for (const type of ['touchend','touchcancel']) window.addEventListener(type, () => {
+  if (touchStart?.dragging && canMove() && !tiltActive) field.move([0,0]);
+  touchStart = null;
+}, {passive:true});
+
 window.addEventListener('resize', () => field?.resize());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopTilt();
-  else if (!active) startAutomatically();
+  else startAutomatically();
   field?.visibility();
 });
 window.addEventListener('pagehide', () => { stopTilt(); field?.visibility(); });
 window.addEventListener('pageshow', event => {
-  if (event.persisted && !active) startAutomatically();
+  if (event.persisted) startAutomatically();
   field?.visibility();
 });
 for (const query of [reducedMotion,mobileInput]) {

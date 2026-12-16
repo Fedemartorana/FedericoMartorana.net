@@ -12,18 +12,12 @@ export function createTilt({onPose,onReady,onUnavailable}){
     if(!origin || origin.angle!==angle){origin={beta:e.beta,gamma:e.gamma,angle};clearTimeout(timer);onReady();}
     onPose(tiltOffset(e.beta,e.gamma,origin,angle));
   }
-  async function start({requestPermission=true,onPermissionGranted=()=>{}}={}){
+  function start(){
     stop();const id=generation;
-    try{
-      const api=window.DeviceOrientationEvent;
-      if(!isSecureContext || !api)throw new Error('Unavailable');
-      // Keep the permission request in the original click gesture on iOS.
-      if(requestPermission && typeof api.requestPermission==='function' && await api.requestPermission()!=='granted')throw new Error('Denied');
-      if(id!==generation)return;
-      if(requestPermission)onPermissionGranted();
-      window.addEventListener('deviceorientation',move,{passive:true});
-      timer=setTimeout(()=>{if(id===generation){stop();onUnavailable();}},3500);
-    }catch(error){if(id===generation){stop();onUnavailable();}}
+    if(!isSecureContext || !window.DeviceOrientationEvent){onUnavailable();return;}
+    // Listen only: never request sensor permission or display a browser prompt.
+    window.addEventListener('deviceorientation',move,{passive:true});
+    timer=setTimeout(()=>{if(id===generation && !origin)onUnavailable();},3500);
   }
   return {start,stop};
 }

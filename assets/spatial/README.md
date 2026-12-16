@@ -2,7 +2,7 @@
 
 The homepage renders one decorative point cloud behind the portfolio. It responds to a mouse pointer on desktop and relative device tilt on mobile. No webcam, face preview, microphone request, or input selection dialog is part of the site. Legacy tracking modules remain only as historical development assets; no public page imports them.
 
-Where the browser requires explicit motion permission, the UNIT00 bar offers a small **Enable tilt** button. On other supported devices it starts automatically. The first valid sample is neutral; changing orientation recalibrates it. Motion stays local to the page and stops when the tab is hidden. Reduced-motion preferences, denied permission, and missing sensor readings leave the visible field still. WebGL or data failure falls back to the original page. Device Orientation API: https://www.w3.org/TR/orientation-event/.
+Motion data is used automatically when the browser already supplies it. The site never asks for sensor permission: if the browser withholds the data, a horizontal drag moves the point field without blocking normal scroll. The first valid sample is neutral, and screen rotation recalibrates it. Motion stays on the page, pauses in hidden tabs and respects reduced-motion preferences. WebGL or data failure falls back to the original page. Device Orientation API: https://www.w3.org/TR/orientation-event/.
 
 ## Data and future imports
 
