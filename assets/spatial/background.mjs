@@ -1,10 +1,11 @@
 import {loadCloud} from './cloud-data.mjs';
-import {createPointField} from './point-field.mjs?v=20261101-4';
+import {createPointField} from './point-field.mjs?v=20261216-parallax1';
 import {createTilt} from './tilt.mjs?v=20261216-1';
 
 const canvas = document.querySelector('#fm-point-background');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const mobileInput = matchMedia('(pointer: coarse), (hover: none)');
+let previousMouse = null;
 let field, tiltActive = false, touchStart = null, lastMouse = -Infinity;
 const clamp = value => Math.max(-1, Math.min(1, value));
 const canMove = () => field && !reducedMotion.matches && !document.hidden;
@@ -17,6 +18,7 @@ const tilt = createTilt({
 });
 
 function stopTilt() {
+  previousMouse = null;
   tilt.stop();
   tiltActive = false;
   touchStart = null;
@@ -37,13 +39,26 @@ function fail() {
 
 window.addEventListener('pointermove', event => {
   if (!canMove() || event.pointerType !== 'mouse') return;
+  const {clientX:x, clientY:y, timeStamp:t} = event;
+  const from = previousMouse;
+  if (from && x === from.x && y === from.y) return;
+  previousMouse = {x,y,t};
   lastMouse = performance.now();
-  field.move([2 * event.clientX / innerWidth - 1, 1 - 2 * event.clientY / innerHeight]);
+  // Position controls perspective, velocity controls only local displacement.
+  field.move([2*x / innerWidth - 1, 1 - 2*y / innerHeight], true);
+  if (!from) return;
+  // A pause between gestures is not part of the next gesture's travel time.
+  const dt = t - from.t;
+  const ms = dt > 120 ? 16 : Math.max(1,dt);
+  field.stroke(x,y,(x - from.x) / ms,(y - from.y) / ms);
 }, {passive:true});
-document.documentElement.addEventListener('pointerleave', () => {
+function releaseMouse() {
+  previousMouse = null;
   lastMouse = -Infinity;
   if (canMove() && !tiltActive) field.move([0,0]);
-});
+}
+document.documentElement.addEventListener('pointerleave', releaseMouse);
+window.addEventListener('blur', releaseMouse);
 
 // A touch fallback works even where the browser withholds motion data.
 window.addEventListener('touchstart', event => {
@@ -75,16 +90,16 @@ for (const type of ['touchend','touchcancel']) window.addEventListener(type, () 
 window.addEventListener('resize', () => field?.resize());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopTilt();
-  else startAutomatically();
   field?.visibility();
+  if (!document.hidden) startAutomatically();
 });
-window.addEventListener('pagehide', () => { stopTilt(); field?.visibility(); });
+window.addEventListener('pagehide', () => { stopTilt(); field?.visibility(true); });
 window.addEventListener('pageshow', event => {
   if (event.persisted) startAutomatically();
   field?.visibility();
 });
 for (const query of [reducedMotion,mobileInput]) {
-  query.addEventListener('change', () => { stopTilt(); startAutomatically(); });
+  query.addEventListener('change', () => { stopTilt(); field?.setReducedMotion(reducedMotion.matches); startAutomatically(); });
 }
 
 async function init() {
@@ -96,7 +111,7 @@ async function init() {
     const data = await loadCloud(new URL('../point-clouds/manifest.json',import.meta.url),controller.signal,{
       requested:new URLSearchParams(location.search).get('cloud'), previous
     });
-    field = createPointField(canvas,data,{onFailure:fail});
+    field = createPointField(canvas,data,{onFailure:fail,reduced:reducedMotion.matches});
     canvas.dataset.cloud = data.id;
     try { sessionStorage.setItem('fm-last-cloud',data.id); } catch {}
     document.body.classList.add('fm-points-ready');

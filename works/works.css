@@ -1,12 +1,43 @@
-/* FM_ARCHIVE: legacy works styles disabled.
-   The layout is controlled by ../assets/fm-archive.css. */
-
-html, body, * {
-  box-sizing: border-box;
+/* One edge-to-edge image wall, independent of the project pages. */
+body.works-visual { padding:0; }
+body.works-visual.fm-internal::before, body.works-visual.fm-internal::after { display:none !important; }
+.works-wall { position:relative; width:100%; min-height:100svh; }
+.works-heading {
+  min-height:48px; display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:0 12px; border-bottom:1px solid #111;
+  font:500 11px/1.3 var(--mono,monospace); letter-spacing:.075em; text-transform:uppercase;
 }
-
-html, body {
-  margin: 0;
-  padding: 0;
-  overflow-x: hidden;
+.works-heading h1 { margin:0; font:inherit; }
+.works-home-link { display:inline-flex; align-items:center; min-height:44px; }
+.works-hint {
+  margin:0; padding:9px 12px 10px;
+  text-transform:none; letter-spacing:.015em;
 }
+.works-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:0; }
+.works-tile { position:relative; display:block; min-width:0; }
+.works-tile::after {
+  content:""; display:none; pointer-events:none;
+  position:absolute; top:12px; right:12px; width:14px; height:14px;
+  background:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none'%3E%3Cpath d='M.5 7H13M8 2L13 7L8 12' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E");
+}
+.works-tile.dark-corner::after { filter:invert(1); }
+.works-tile:focus-visible::after { display:block; }
+@media (hover:hover) and (pointer:fine) {
+  .works-grid:not(:has(.works-tile:focus-visible)) .works-tile:hover::after { display:block; }
+}
+.works-media { display:block; aspect-ratio:4/3; background:#f6f6f6; overflow:hidden; }
+.works-visual .works-media img {
+  display:block; width:100%; height:100%; max-width:none;
+  object-fit:contain; object-position:center; filter:grayscale(1);
+}
+.works-visual .works-tile.is-view img { object-fit:cover; }
+.works-visual .works-tile:focus-visible {
+  outline:2px solid transparent !important; outline-offset:-2px !important;
+}
+@media (forced-colors:active) {
+  .works-visual .works-tile:focus-visible { outline-color:Highlight !important; }
+}
+@media(min-width:1560px){.works-grid {grid-template-columns:repeat(6,minmax(0,1fr));}}
+@media(max-width:1020px){.works-grid {grid-template-columns:repeat(4,minmax(0,1fr));}}
+@media(max-width:760px){.works-grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:540px){.works-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
