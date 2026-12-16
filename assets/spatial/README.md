@@ -2,7 +2,7 @@
 
 The homepage renders one decorative point cloud behind the portfolio. It responds to a mouse pointer on desktop and relative device tilt on mobile. No webcam, face preview, microphone request, or input selection dialog is part of the site. Legacy tracking modules remain only as historical development assets; no public page imports them.
 
-Motion data is used automatically when the browser already supplies it. The site never asks for sensor permission: if the browser withholds the data, a horizontal drag moves the point field without blocking normal scroll. The first valid sample is neutral, and screen rotation recalibrates it. Motion stays on the page, pauses in hidden tabs and respects reduced-motion preferences. WebGL or data failure falls back to the original page. Device Orientation API: https://www.w3.org/TR/orientation-event/.
+Motion data is used automatically when the browser already supplies it. When the browser requires a gesture, a short tap on the home hero requests orientation access. If the browser denies access or withholds sensor data, a horizontal drag moves the point field without blocking normal scroll. The first valid sample is neutral, and screen rotation recalibrates it. Motion stays on the page, pauses in hidden tabs and respects reduced-motion preferences. WebGL or data failure falls back to the original page. Device Orientation API: https://www.w3.org/TR/orientation-event/.
 
 ## Data and future imports
 

@@ -33,3 +33,37 @@ test('unavailable API leaves motion to the pointer fallback',()=>{
   const tilt=createTilt({onPose(){},onReady(){assert.fail();},onUnavailable(){missing++;}});
   tilt.start();assert.equal(missing,1);tilt.stop();
 });
+
+test('permission is requested from a gesture and samples are calibrated after the grant',async()=>{
+  let listener, asked=0, ready=0;
+  const poses=[];
+  globalThis.window={DeviceOrientationEvent:{requestPermission(){asked++;return Promise.resolve('granted');}},
+    addEventListener(type,fn){listener=fn;},removeEventListener(){listener=null;}};
+  globalThis.document={hidden:false};globalThis.screen={orientation:{angle:0}};globalThis.isSecureContext=true;
+  const tilt=createTilt({onPose:p=>poses.push(p),onReady:()=>ready++,onUnavailable:()=>assert.fail()});
+  try {
+    tilt.start();assert.equal(asked,0);assert.ok(tilt.needsPermission());
+    const pending=tilt.requestAccess();
+    assert.equal(asked,1);assert.equal(tilt.needsPermission(),false);
+    await tilt.requestAccess();await pending;assert.equal(asked,1);
+    listener({beta:50,gamma:1});listener({beta:50,gamma:12});
+    assert.equal(ready,1);assert.deepEqual(poses.at(-1),[-.5,0]);
+    tilt.stop();tilt.start();assert.equal(tilt.needsPermission(),false);
+  } finally {tilt.stop();}
+});
+
+test('denial leaves drag available and a late grant never restarts a stopped sensor',async()=>{
+  let listener, resolve, missing=0;
+  globalThis.window={DeviceOrientationEvent:{requestPermission:()=>new Promise(r=>{resolve=r;})},
+    addEventListener(type,fn){listener=fn;},removeEventListener(){listener=null;}};
+  globalThis.document={hidden:false};globalThis.isSecureContext=true;
+  for (const result of ['denied','granted']) {
+    const tilt=createTilt({onPose:()=>assert.fail(),onReady:()=>assert.fail(),onUnavailable:()=>missing++});
+    tilt.start();const pending=tilt.requestAccess();
+    if(result==='granted')tilt.stop();
+    resolve(result);await pending;
+    assert.equal(listener,null);assert.equal(tilt.needsPermission(),false);
+    tilt.stop();
+  }
+  assert.equal(missing,1);
+});
