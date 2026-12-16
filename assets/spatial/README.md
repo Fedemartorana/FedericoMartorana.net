@@ -20,5 +20,3 @@ Mobile scroll stability: the decorative canvas uses `100lvh` on narrow/touch scr
 ## Development checks
 
 Run `node --test assets/spatial/tests/*.test.mjs`. Desktop browser tests and injected tilt events verify the UI and interaction paths, not actual phone sensors.
-
-The home applies a glass pass to the live point field. A mask follows the actual Helvetica heading contours, and only the background samples inside that mask are displaced. Without the second WebGL pass, the CSS translucency remains.
