@@ -1,5 +1,6 @@
 import {loadCloud} from './cloud-data.mjs';
-import {createPointField} from './point-field.mjs?v=20261101-4';
+import {createPointField} from './point-field.mjs?v=20261216-2';
+import {createGlassPass} from './glass.mjs?v=20261216-2';
 import {createTilt} from './tilt.mjs?v=20261216-1';
 
 const canvas = document.querySelector('#fm-point-background');
@@ -32,7 +33,7 @@ function fail() {
   field = null;
   stopTilt();
   previous?.dispose();
-  document.body.classList.remove('fm-points-ready');
+  document.body.classList.remove('fm-points-ready','fm-glass-lens');
 }
 
 window.addEventListener('pointermove', event => {
@@ -73,6 +74,9 @@ for (const type of ['touchend','touchcancel']) window.addEventListener(type, () 
 }, {passive:true});
 
 window.addEventListener('resize', () => field?.resize());
+window.addEventListener('scroll', () => field?.refresh(), {passive:true});
+window.addEventListener('keydown', () => field?.refresh());
+document.querySelector('.archive-title')?.addEventListener('transitionend', () => field?.refresh());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopTilt();
   else startAutomatically();
@@ -96,7 +100,7 @@ async function init() {
     const data = await loadCloud(new URL('../point-clouds/manifest.json',import.meta.url),controller.signal,{
       requested:new URLSearchParams(location.search).get('cloud'), previous
     });
-    field = createPointField(canvas,data,{onFailure:fail});
+    field = createPointField(canvas,data,{onFailure:fail,createGlass:matchMedia('(forced-colors: active), (prefers-contrast: more)').matches ? null : createGlassPass});
     canvas.dataset.cloud = data.id;
     try { sessionStorage.setItem('fm-last-cloud',data.id); } catch {}
     document.body.classList.add('fm-points-ready');
