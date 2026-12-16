@@ -1,6 +1,7 @@
 const vertex = `
 attribute vec4 point;
 uniform vec2 viewport, eye;
+uniform highp vec2 sampleGrid;
 uniform float aspect, pixelRatio, motionScale, strength;
 uniform vec2 centre, direction;
 varying float tone;
@@ -12,14 +13,25 @@ vec3 seeds(vec2 p) {
   return fract((q.xxy + q.yzz) * q.zyx);
 }
 void main() {
-  vec2 uv = vec2(point.x * 2.0 - 1.0, 1.0 - point.y * 2.0);
+  vec2 coord = point.xy;
+  if (sampleGrid.x > 0.0) {
+    // Each cloud has one jittered sample per cell. Reduce the jitter only
+    // when the portrait crop magnifies the gaps between neighbouring cells.
+    vec2 cell = (floor(coord * sampleGrid) + .5) / sampleGrid;
+    coord = mix(cell, coord, .58);
+  }
+  vec2 uv = vec2(coord.x * 2.0 - 1.0, 1.0 - coord.y * 2.0);
   float depth = 1.0 + (1.0 - point.z) * 3.5;
   vec2 camera = eye * motionScale;
   vec2 projected = uv * vec2(aspect, 1.0) + camera * (1.0 / 2.8 - 1.0 / depth);
   float screenAspect = viewport.x / viewport.y;
   float cover = max(1.0, screenAspect / aspect) * 1.06;
   vec2 position = projected * vec2(cover / screenAspect, cover);
-  float size = (1.86 + point.z * .77) * (viewport.x < 600.0 ? 1.22 : 1.0);
+  float size = 1.86 + point.z * .77;
+  if (sampleGrid.x > 0.0) {
+    float pitch = viewport.y * cover / sampleGrid.y;
+    size = pitch * (1.78 + .12 * point.z);
+  }
   tone = .035 + .73 * pow(point.w, .88);
 
   if (strength > 0.0) {
@@ -51,12 +63,16 @@ void main() {
 }`;
 const fragment = `
 precision mediump float;
+uniform highp vec2 sampleGrid;
 varying float tone;
 void main(){
   float r = length(gl_PointCoord - .5);
   if(r > .5) discard;
   float edge = 1.0 - smoothstep(.28, .5, r);
-  gl_FragColor = vec4(vec3(tone), edge * .9);
+  // A nearly transparent rim can still write depth and mask the next point.
+  // Keep the mobile samples dense enough to avoid dark seams at overlaps.
+  float opacity = sampleGrid.x > 0.0 ? .71 + .19 * edge : .9 * edge;
+  gl_FragColor = vec4(vec3(tone), opacity);
 }`;
 
 export function createPointField(canvas, {meta, bytes, motionScale = 1}, {onFailure, reduced = false}) {
@@ -96,7 +112,7 @@ export function createPointField(canvas, {meta, bytes, motionScale = 1}, {onFail
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer); gl.bufferData(gl.ARRAY_BUFFER,new Uint16Array(bytes),gl.STATIC_DRAW);
     const attribute = gl.getAttribLocation(program,'point');
     gl.enableVertexAttribArray(attribute); gl.vertexAttribPointer(attribute,4,gl.UNSIGNED_SHORT,true,8,0);
-    for (const name of ['viewport','eye','aspect','pixelRatio','motionScale','strength','centre','direction']) uniforms[name] = gl.getUniformLocation(program,name);
+    for (const name of ['viewport','eye','sampleGrid','aspect','pixelRatio','motionScale','strength','centre','direction']) uniforms[name] = gl.getUniformLocation(program,name);
     gl.uniform1f(uniforms.aspect,meta.aspect); gl.clearColor(.02,.02,.02,1);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   } catch (error) {dispose(); throw error;}
@@ -118,7 +134,7 @@ export function createPointField(canvas, {meta, bytes, motionScale = 1}, {onFail
     gl.uniform1f(uniforms.strength,strength);
     gl.uniform2f(uniforms.centre,...centre);
     gl.uniform2f(uniforms.direction,...direction);
-    gl.drawArrays(gl.POINTS,0,innerWidth<600 ? Math.floor(meta.count*.65) : meta.count);
+    gl.drawArrays(gl.POINTS,0,meta.count);
     // Draw the exact original render once at the end, then let the GPU rest.
     if (strength > 0 || eye.some((v,i) => v !== target[i])) wake();
   }
@@ -126,11 +142,15 @@ export function createPointField(canvas, {meta, bytes, motionScale = 1}, {onFail
     if (stopped) return;
     const rect=canvas.getBoundingClientRect();
     const width=Math.max(1,rect.width),height=Math.max(1,rect.height);
-    const ratio = Math.min(devicePixelRatio || 1,1.75);
+    const phone = width < 600 || (height < 600 && globalThis.matchMedia?.('(pointer:coarse)').matches);
+    // Keep the mobile framebuffer near native resolution within a 3.6 MP budget.
+    const maxRatio = phone ? Math.min(3, Math.sqrt(3600000 / (width * height))) : 1.75;
+    const ratio = Math.min(devicePixelRatio || 1, maxRatio);
     const bufferWidth=Math.round(width*ratio),bufferHeight=Math.round(height*ratio);
     // Setting either attribute clears the GPU buffer, even if the value is unchanged.
     if(sized && canvas.width===bufferWidth && canvas.height===bufferHeight)return;
     sized=true;
+    gl.uniform2f(uniforms.sampleGrid,phone ? meta.width : 0,phone ? meta.height : 0);
     gl.uniform1f(uniforms.motionScale,motionScale*(width<600 ? .6 : 1));
     if(canvas.width!==bufferWidth)canvas.width=bufferWidth;
     if(canvas.height!==bufferHeight)canvas.height=bufferHeight;
